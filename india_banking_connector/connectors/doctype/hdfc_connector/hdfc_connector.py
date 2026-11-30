@@ -473,8 +473,9 @@ class HDFCConnector(BankConnector):
 				"CBX_API_REF_NO": getattr(payment_details, "name", ""),
 			}
 
-	def get_oauth_token(self):
-		params = {"grant_type": "client_credentials", "scope": self.scope}
+	def get_oauth_token(self, scope=None):
+		token_scope = scope or self.scope
+		params = {"grant_type": "client_credentials", "scope": token_scope}
 
 		auth_string = (
 			self.get_password("client_key") + ":" + self.get_password("client_secret")
@@ -912,16 +913,20 @@ class HDFCConnector(BankConnector):
 		import datetime
 		import time
 
-		payment_details = self.payment_doc if not self.bulk_transaction else self.doc
+		doc_data = getattr(self, "doc", None) or {}
+		payment_data = getattr(self, "payment_doc", None) or {}
+		if isinstance(payment_data, dict) and "doc" in payment_data:
+			doc_data = payment_data.get("doc") or doc_data
+
 		acc_no = self.clean_string(
 			account_number
-			or payment_details.get("account_number")
-			or payment_details.get("bank_account_no")
+			or (isinstance(doc_data, dict) and (doc_data.get("account_number") or doc_data.get("bank_account_no")))
+			or (isinstance(payment_data, dict) and (payment_data.get("account_number") or payment_data.get("bank_account_no")))
 		)
 		ifsc = self.clean_string(
 			ifsc_code
-			or payment_details.get("ifsc_code")
-			or payment_details.get("branch_code")
+			or (isinstance(doc_data, dict) and (doc_data.get("ifsc_code") or doc_data.get("branch_code")))
+			or (isinstance(payment_data, dict) and (payment_data.get("ifsc_code") or payment_data.get("branch_code")))
 		).upper()
 
 		ref_no = f"REF{int(time.time())}"[-15:]
@@ -970,10 +975,10 @@ class HDFCConnector(BankConnector):
 		)
 		req_headers = {
 			"apikey": self.get_password("client_key"),
-			"scope": self.scope,
+			"scope": gcif,
 			"transactionId": ref_no,
 			"Content-Type": "application/jose",
-			"Authorization": "Bearer " + self.get_oauth_token(),
+			"Authorization": "Bearer " + self.get_oauth_token(scope=gcif),
 		}
 
 		resp1 = requests.post(
