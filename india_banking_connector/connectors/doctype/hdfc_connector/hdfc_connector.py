@@ -31,13 +31,7 @@ from india_banking_connector.india_banking_connector.doctype.bank_request_log.ba
 class HDFCConnector(BankConnector):
 	bank = "HDFC Bank"
 
-	__all__ = [
-		"initiate_payment",
-		"get_payment_status",
-		"get_bank_balance",
-		"get_balance",
-		"get_bank_statement",
-	]
+	__all__ = ["initiate_payment", "get_payment_status", "fetch_beneficiary_name"]
 
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
@@ -908,3 +902,202 @@ class HDFCConnector(BankConnector):
 			"DEBREJE": ("Debit Rejected", "Rejected"),
 			"MANREJE": ("Manually Rejected", "Rejected"),
 		}.get(od_status, (f"{od_status} Description Not Available", ""))
+
+	def fetch_beneficiary_name(self, account_number=None, ifsc_code=None):
+		"""
+		Fetch registered beneficiary name from HDFC Bank via 2-step handshake:
+		Step 1: cbx-getBeneLookupRefNo -> returns NPCI_UNQ_ID
+		Step 2: cbx-fetchBeneLookupName -> returns BENE_NAME
+		"""
+		import datetime
+		import time
+
+		payment_details = self.payment_doc if not self.bulk_transaction else self.doc
+		acc_no = self.clean_string(
+			account_number
+			or payment_details.get("account_number")
+			or payment_details.get("bank_account_no")
+		)
+		ifsc = self.clean_string(
+			ifsc_code
+			or payment_details.get("ifsc_code")
+			or payment_details.get("branch_code")
+		).upper()
+
+		ref_no = f"REF{int(time.time())}"[-15:]
+		today_str = datetime.datetime.now().strftime("%d-%m-%Y")
+
+		# Environment configuration: Use connector production credentials by default,
+		# or UAT credentials when testing flag is checked
+		if self.testing:
+			gcif = "CBXMGRT3"
+			login_id = "MAKER"
+			base = "https://api.hdfcuat.bank.in"
+		else:
+			gcif = self.scope
+			login_id = self.login_id
+			base = (
+				self.base_url.rstrip("/")
+				if self.base_url and "tryitout" not in self.base_url
+				else "https://api.hdfcbank.com"
+			)
+
+		# Step 1: Handshake (cbx-getBeneLookupRefNo)
+		step1_payload = {
+			"INPUT_GCIF": gcif,
+			"LOGIN_ID": login_id,
+			"BENE_ACC_NO": acc_no,
+			"IFSC_CODE": ifsc,
+			"CUST_REF_NO": ref_no,
+			"DATE": today_str,
+		}
+
+		headers = {"typ": "JWS", "kid": self.generate_kid(self.sign_key)}
+		jws_signed1 = self.sign_jws(
+			step1_payload,
+			self.get_file_content(self.private_key),
+			headers,
+		)
+		encrypted_payload1 = self.jwe_encrypt(
+			jws_signed1,
+			self.get_file_content(self.public_key),
+			kid=self.generate_kid(self.public_key),
+		)
+
+		step1_url = (
+			self.urls.get("get_bene_lookup_ref")
+			or f"{base}/api/v1/cbx-getBeneLookupRefNo"
+		)
+		req_headers = {
+			"apikey": self.get_password("client_key"),
+			"scope": self.scope,
+			"transactionId": ref_no,
+			"Content-Type": "application/jose",
+			"Authorization": "Bearer " + self.get_oauth_token(),
+		}
+
+		resp1 = requests.post(
+			step1_url,
+			headers=req_headers,
+			data=encrypted_payload1,
+			cert=self.get_cert(),
+			timeout=30,
+		)
+
+		create_api_log(
+			resp1,
+			action="Get Bene Lookup Ref No (Step 1)",
+			connector=self,
+		)
+
+		if not resp1.ok:
+			err_detail = resp1.text
+			try:
+				jwe_dec = self.jwe_decrypt(resp1.text, self.get_file_content(self.private_key))
+				err_detail = self.jws_verify(jwe_dec, self.get_file_content(self.public_key))
+			except Exception:
+				pass
+			return {
+				"status": "Request Failure",
+				"error": err_detail,
+				"response": resp1,
+			}
+
+		jwe_decrypted1 = self.jwe_decrypt(
+			resp1.text, self.get_file_content(self.private_key)
+		)
+		jws_verified1 = self.jws_verify(
+			jwe_decrypted1, self.get_file_content(self.public_key)
+		)
+		step1_res = (
+			json.loads(jws_verified1)
+			if isinstance(jws_verified1, str)
+			else jws_verified1
+		)
+
+		npci_id = step1_res.get("NPCI_UNQ_ID")
+		if not npci_id:
+			return {
+				"status": "Failed",
+				"error": step1_res.get("STATUS") or "No NPCI Unique ID returned in handshake",
+				"raw_response": step1_res,
+			}
+
+		# Step 2: Fetch Bene Name (cbx-fetchBeneLookupName)
+		step2_payload = {
+			"INPUT_GCIF": gcif,
+			"LOGIN_ID": login_id,
+			"CUST_REF_NO": ref_no,
+			"DATE": today_str,
+			"NPCI_UNQ_ID": npci_id,
+		}
+
+		jws_signed2 = self.sign_jws(
+			step2_payload,
+			self.get_file_content(self.private_key),
+			headers,
+		)
+		encrypted_payload2 = self.jwe_encrypt(
+			jws_signed2,
+			self.get_file_content(self.public_key),
+			kid=self.generate_kid(self.public_key),
+		)
+
+		step2_url = (
+			self.urls.get("fetch_bene_name")
+			or f"{base}/api/v1/cbx-fetchBeneLookupName"
+		)
+		resp2 = requests.post(
+			step2_url,
+			headers=req_headers,
+			data=encrypted_payload2,
+			cert=self.get_cert(),
+			timeout=30,
+		)
+
+		log_id = create_api_log(
+			resp2,
+			action="Fetch Bene Name (Step 2)",
+			connector=self,
+		)
+
+		if not resp2.ok:
+			err_detail = resp2.text
+			try:
+				jwe_dec = self.jwe_decrypt(resp2.text, self.get_file_content(self.private_key))
+				err_detail = self.jws_verify(jwe_dec, self.get_file_content(self.public_key))
+			except Exception:
+				pass
+			return {
+				"status": "Request Failure",
+				"error": err_detail,
+				"response": resp2,
+			}
+
+		jwe_decrypted2 = self.jwe_decrypt(
+			resp2.text, self.get_file_content(self.private_key)
+		)
+		jws_verified2 = self.jws_verify(
+			jwe_decrypted2, self.get_file_content(self.public_key)
+		)
+		self.set_decrypted_response(log_id, jws_verified2)
+
+		step2_res = (
+			json.loads(jws_verified2)
+			if isinstance(jws_verified2, str)
+			else jws_verified2
+		)
+		bene_name = (
+			step2_res.get("BENE_NAME")
+			or step2_res.get("BENE_ACC_NAME")
+			or step2_res.get("BENEFICIARY_NAME")
+			or step2_res.get("beneName")
+		)
+
+		return {
+			"status": "Success",
+			"registered_name": (bene_name or "").strip(),
+			"npci_unq_id": npci_id,
+			"raw_response": step2_res,
+		}
+
