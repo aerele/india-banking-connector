@@ -155,6 +155,17 @@ class AxisBankConnector(BankConnector):
 
 		return payment_mode
 
+	def get_bene_code(self, party: str | None, max_length: int = 12) -> str:
+		raw_party = cstr(party or "").strip()
+		if not raw_party:
+			return ""
+		clean_party = get_id(raw_party).upper()
+		if len(clean_party) <= max_length:
+			return clean_party
+		suffix = hashlib.md5(raw_party.encode()).hexdigest()[:6].upper()
+		prefix_len = max(max_length - len(suffix), 0)
+		return f"{clean_party[:prefix_len]}{suffix}"[:max_length]
+
 	def get_transactions(self, id_only=False) -> list:
 		payment_doc = self.doc
 
@@ -170,7 +181,7 @@ class AxisBankConnector(BankConnector):
 				"txnAmount": cstr(flt(summary.get("amount"), 2)),
 				"beneLEI": "",
 				"beneName": summary.get("party_name") or summary.get("party"),
-				"beneCode": get_id(summary.get("party")).upper(),
+				"beneCode": self.get_bene_code(summary.get("party")),
 				"beneAccNum": summary.get("bank_account_no"),
 				"beneAcType": "",
 				"beneAddr1": "",
