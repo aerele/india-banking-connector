@@ -15,7 +15,6 @@
   "encrypted_account_number",
   "client_code",
   "encrypted_client_code",
-  "oauth_credentials_section",
   "use_oauth",
   "client_id",
   "client_secret",
@@ -51,7 +50,8 @@
   },
   {
    "fieldname": "section_break_tyle",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "label": "Keys and Secrets"
   },
   {
    "fieldname": "account_number",
@@ -134,11 +134,6 @@
    "fieldtype": "Data",
    "label": "Client Code",
    "reqd": 1
-  },
-  {
-   "fieldname": "oauth_credentials_section",
-   "fieldtype": "Section Break",
-   "label": "OAuth Credentials"
   },
   {
    "default": "0",
