@@ -15,6 +15,9 @@
   "encrypted_account_number",
   "client_code",
   "encrypted_client_code",
+  "use_oauth",
+  "client_id",
+  "client_secret",
   "column_break_pgif",
   "aes_key",
   "iv",
@@ -47,7 +50,8 @@
   },
   {
    "fieldname": "section_break_tyle",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "label": "Keys and Secrets"
   },
   {
    "fieldname": "account_number",
@@ -130,6 +134,27 @@
    "fieldtype": "Data",
    "label": "Client Code",
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "Enable OAuth token authentication for Bank of Baroda API requests. Configure the OAuth client credentials and token endpoint before enabling.",
+   "fieldname": "use_oauth",
+   "fieldtype": "Check",
+   "label": "Enable OAuth Authentication"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "depends_on": "use_oauth",
+   "label": "OAuth Client ID",
+   "mandatory_depends_on": "use_oauth"
+  },
+  {
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "depends_on": "use_oauth",
+   "label": "OAuth Client Secret",
+   "mandatory_depends_on": "use_oauth"
   },
   {
    "default": "0",

@@ -55,10 +55,45 @@ class BankofBarodaConnector(BankConnector):
 		return super().urls
 
 	def headers(self):
-		return {
+		headers = {
 			"Content-Type": "application/json",
 			"ClientCode": self.client_code,
 		}
+		if self.use_oauth:
+			headers["Authorization"] = f"Bearer {self.get_oauth_token()}"
+		return headers
+
+	def get_oauth_token(self):
+		"""Request a Bank of Baroda OAuth access token."""
+		url = self.urls.oauth_token
+		if not url:
+			frappe.throw(_("OAuth token URL is not configured."))
+
+		response = requests.post(
+			url,
+			headers={"Content-Type": "application/x-www-form-urlencoded"},
+			data={
+				"grant_type": "client_credentials",
+				"scope": "oob",
+				"client_id": self.get_password("client_id"),
+				"client_secret": self.get_password("client_secret"),
+			},
+		)
+
+		if not response.ok:
+			frappe.throw(
+				_("OAuth authentication failed: {0}").format(
+					response.text or response.status_code
+				)
+			)
+
+		token_response = response.json()
+		token = token_response.get("access_token") or token_response.get("token")
+		if not token:
+			frappe.throw(
+				_("OAuth response did not contain an access_token.")
+			)
+		return token
 
 	def initiate_payment(self):
 		payment_details = self.payment_doc
