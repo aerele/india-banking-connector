@@ -12,6 +12,7 @@
   "connector",
   "connector_name",
   "encrypted",
+  "payment_date",
   "section_break_nifh",
   "config_details",
   "url",
@@ -39,6 +40,11 @@
    "fieldtype": "Code",
    "in_list_view": 1,
    "label": "Config Details"
+  },
+  {
+   "fieldname": "payment_date",
+   "fieldtype": "Date",
+   "label": "Payment Date"
   },
   {
    "fieldname": "url",
@@ -121,9 +127,8 @@
    "read_only": 1
   }
  ],
- "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2025-12-26 04:00:02.117261",
+ "modified": "2026-12-19 20:08:20.965820",
  "modified_by": "Administrator",
  "module": "India Banking Connector",
  "name": "Bank Request Log",

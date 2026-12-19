@@ -18,6 +18,7 @@
   "use_oauth",
   "client_id",
   "client_secret",
+  "include_cms_reference",
   "column_break_pgif",
   "aes_key",
   "iv",
@@ -155,6 +156,13 @@
    "depends_on": "use_oauth",
    "label": "OAuth Client Secret",
    "mandatory_depends_on": "use_oauth"
+  },
+  {
+   "default": "0",
+   "description": "Include the CMS reference in Payment Status requests.",
+   "fieldname": "include_cms_reference",
+   "fieldtype": "Check",
+   "label": "Include CMS Reference"
   },
   {
    "default": "0",

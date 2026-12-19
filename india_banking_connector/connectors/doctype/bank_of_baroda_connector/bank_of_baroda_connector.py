@@ -60,6 +60,7 @@ class BankofBarodaConnector(BankConnector):
 			"ClientCode": self.client_code,
 		}
 		if self.use_oauth:
+			headers["apiKey"] = self.client_id
 			headers["Authorization"] = f"Bearer {self.get_oauth_token()}"
 		return headers
 
@@ -75,10 +76,12 @@ class BankofBarodaConnector(BankConnector):
 			data={
 				"grant_type": "client_credentials",
 				"scope": "oob",
-				"client_id": self.get_password("client_id"),
+				"client_id": self.client_id,
 				"client_secret": self.get_password("client_secret"),
 			},
 		)
+
+		create_api_log(response, action="Get OAuth Token", connector=self)
 
 		if not response.ok:
 			frappe.throw(
@@ -350,15 +353,20 @@ class BankofBarodaConnector(BankConnector):
 		)
 
 	def set_payment_status_data(self):
+		payment_date = self.payment_doc.get("payment_date")
+
+		cms_ref = getattr(self, "payment_status_cms_ref", "")
+		self.account_config["custRef"] = self.payment_doc.name
+		self.account_config["bankRef"] = ""
+		self.account_config["cmsRef"] = (
+			cms_ref if self.include_cms_reference else ""
+		)
 		self.account_config.update(
 			{
-				"custRef": self.payment_doc.name,
-				"bankRef": "",
-				"cmsRef": getattr(self, "payment_status_cms_ref", ""),
 				"clientCode": self.client_code,
 				"debitAcNo": self.account_number,
 				"ddNo": "",
-				"valueDate": "",
+				"valueDate": getdate(payment_date).strftime("%Y-%m-%d"),
 			}
 		)
 

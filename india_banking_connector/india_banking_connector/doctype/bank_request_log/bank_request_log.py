@@ -120,6 +120,7 @@ class BankRequestLog(Document):
 				"name": self.unique_id,
 				"parenttype": self.reference_doctype,
 				"parent": self.reference_docname,
+				"payment_date": self.payment_date,
 			}
 		)
 		result = connector.get_payment_status(cms_ref=cms_ref)
