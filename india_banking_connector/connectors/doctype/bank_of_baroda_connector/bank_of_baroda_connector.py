@@ -353,15 +353,20 @@ class BankofBarodaConnector(BankConnector):
 		)
 
 	def set_payment_status_data(self):
+		payment_date = self.payment_doc.get("payment_date")
+
+		cms_ref = getattr(self, "payment_status_cms_ref", "")
+		self.account_config["custRef"] = self.payment_doc.name
+		self.account_config["bankRef"] = ""
+		self.account_config["cmsRef"] = (
+			cms_ref if self.include_cms_reference else ""
+		)
 		self.account_config.update(
 			{
-				"custRef": self.payment_doc.name,
-				"bankRef": "",
-				"cmsRef": getattr(self, "payment_status_cms_ref", ""),
 				"clientCode": self.client_code,
 				"debitAcNo": self.account_number,
 				"ddNo": "",
-				"valueDate": getdate().strftime("%Y-%m-%d"),
+				"valueDate": getdate(payment_date).strftime("%Y-%m-%d"),
 			}
 		)
 
