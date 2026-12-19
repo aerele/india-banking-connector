@@ -60,6 +60,7 @@ class BankofBarodaConnector(BankConnector):
 			"ClientCode": self.client_code,
 		}
 		if self.use_oauth:
+			headers["apiKey"] = self.client_id
 			headers["Authorization"] = f"Bearer {self.get_oauth_token()}"
 		return headers
 
@@ -75,10 +76,12 @@ class BankofBarodaConnector(BankConnector):
 			data={
 				"grant_type": "client_credentials",
 				"scope": "oob",
-				"client_id": self.get_password("client_id"),
+				"client_id": self.client_id,
 				"client_secret": self.get_password("client_secret"),
 			},
 		)
+
+		create_api_log(response, action="Get OAuth Token", connector=self)
 
 		if not response.ok:
 			frappe.throw(
@@ -358,7 +361,7 @@ class BankofBarodaConnector(BankConnector):
 				"clientCode": self.client_code,
 				"debitAcNo": self.account_number,
 				"ddNo": "",
-				"valueDate": "",
+				"valueDate": getdate().strftime("%Y-%m-%d"),
 			}
 		)
 
