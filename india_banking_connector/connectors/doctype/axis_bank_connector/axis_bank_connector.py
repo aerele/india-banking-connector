@@ -92,6 +92,7 @@ class AxisBankConnector(BankConnector):
 		method_map = {
 			"make_payment": self.set_payment_data,
 			"payment_status": self.set_payment_status_data,
+			"bank_balance": self.set_balance_data,
 		}
 
 		if method in method_map:
@@ -328,6 +329,7 @@ class AxisBankConnector(BankConnector):
 		method_map = {
 			"make_payment": self.format_payment_response,
 			"payment_status": self.format_payment_status_response,
+			"bank_balance": self.format_bank_balance_response,
 		}
 
 		if method in method_map:
@@ -375,9 +377,56 @@ class AxisBankConnector(BankConnector):
 			self.account_config["Data"]
 		)
 
+	def set_balance_data(self):
+		self.account_config = {
+			"Data": {
+				"channelId": self.channel_id,
+				"corpCode": getattr(self, "corp_code", "") or "",
+				"accNo": self.account_number,
+			}
+		}
+		self.account_config["Data"]["checksum"] = self.generate_checksum(
+			self.account_config["Data"]
+		)
+
+	def format_bank_balance_response(self, decrypted_data, res_dict):
+		data = decrypted_data.get("Data", {}) if isinstance(decrypted_data, dict) else {}
+		res_dict.server_status = "Success"
+		res_dict.balance = frappe.utils.flt(
+			data.get("balAmt")
+			or data.get("availableBalance")
+			or data.get("clearBalance")
+			or 0
+		)
+		res_dict.balance_details = decrypted_data
+
 	def get_bank_balance(self):
-		frappe.throw(
-			"Bank Balance API is not currently supported by the Axis Bank Connector."
+		url = self.urls.get("bank_balance")
+		if not url:
+			frappe.throw(
+				_("Bank Balance URL is not configured in Axis Bank Connector")
+			)
+
+		unique_id = get_id(15)
+		headers = self.headers
+		payload = self.get_encrypted_payload(method="bank_balance")
+
+		response = requests.post(
+			url, headers=headers, data=payload, cert=self.get_cert()
+		)
+
+		log_id = create_api_log(
+			response,
+			action="Bank Balance",
+			account_config=self.account_config,
+			ref_doctype="Bank Balance",
+			ref_docname=self.account_number,
+			unique_id=unique_id,
+			connector=self,
+		)
+
+		return self.get_decrypted_response(
+			response, method="bank_balance", log_id=log_id
 		)
 
 	def get_bank_statement(self):
