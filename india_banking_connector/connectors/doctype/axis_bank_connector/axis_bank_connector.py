@@ -421,8 +421,8 @@ class AxisBankConnector(BankConnector):
 		self.account_config = {
 			"Data": {
 				"channelId": self.channel_id,
-				"corpCode": getattr(self, "corp_code", "") or "",
-				"accNo": self.account_number,
+				"corpCode": getattr(self, "corp_id", "") or getattr(self, "corp_code", "") or "",
+				"corpAccNum": self.account_number,
 			}
 		}
 		self.account_config["Data"]["checksum"] = self.generate_checksum(
