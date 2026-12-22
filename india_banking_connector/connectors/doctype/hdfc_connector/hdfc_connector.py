@@ -20,7 +20,7 @@ from india_banking_connector.india_banking_connector.doctype.bank_request_log.ba
 class HDFCConnector(BankConnector):
 	bank = "HDFC Bank"
 
-	__all__ = ["initiate_payment", "get_payment_status"]
+	__all__ = ["initiate_payment", "get_payment_status", "get_balance", "get_bank_balance"]
 
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
@@ -189,6 +189,11 @@ class HDFCConnector(BankConnector):
 				}
 			}
 
+		elif method == "bank_balance":
+			res_dict.server_status = "Success"
+			res_dict.status = "Success"
+			res_dict.balance_details = data
+
 	def get_msg_utr_number(self, data):
 		if "ALL_RECORDS" in data and data["ALL_RECORDS"]:
 			record = data["ALL_RECORDS"][0] or {}
@@ -268,6 +273,12 @@ class HDFCConnector(BankConnector):
 				"CBX_API_REF_NO": payment_details.name,
 			}
 
+		elif method == "bank_balance":
+			return {
+				"accountNo": self.get("account_no") or self.name,
+				"scope": self.scope,
+			}
+
 	def get_oauth_token(self):
 		params = {"grant_type": "client_credentials", "scope": self.scope}
 
@@ -328,7 +339,34 @@ class HDFCConnector(BankConnector):
 		return "Transaction History Not Implemented"
 
 	def get_balance(self):
-		return "Balance Not Implemented"
+		url = self.urls.get("bank_balance")
+		if not url:
+			frappe.throw(_("Bank Balance URL is not configured in HDFC Connector"))
+
+		unique_id = utils.get_id()
+		headers = self.headers
+		payload = self.get_encrypted_payload(method="bank_balance")
+
+		response = requests.post(
+			url, headers=headers, data=payload, cert=self.get_cert()
+		)
+
+		log_id = create_api_log(
+			response,
+			action="Bank Balance",
+			account_config=self.get_account_config("bank_balance"),
+			ref_doctype="HDFC Connector",
+			ref_docname=self.name,
+			unique_id=unique_id,
+			connector=self,
+		)
+
+		return self.get_decrypted_response(
+			response, method="bank_balance", log_id=log_id
+		)
+
+	def get_bank_balance(self):
+		return self.get_balance()
 
 	def get_status_description(self, od_status):
 		return {
