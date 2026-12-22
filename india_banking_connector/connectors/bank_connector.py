@@ -1,6 +1,9 @@
 import hashlib
 import json
+import os
 import re
+import tempfile
+from urllib.parse import parse_qs, urlparse
 from base64 import b64decode, b64encode, urlsafe_b64encode
 
 import frappe
@@ -94,25 +97,45 @@ class BankConnector(Document):
 		if not unique_id:
 			return
 
-		bank_request_log = frappe.db.exists(
+		bank_request_logs = frappe.get_all(
 			"Bank Request Log",
-			{
+			filters={
 				"unique_id": unique_id,
 				"action": "Initiate Payment",
 				"status_code": "200",
 			},
+			pluck="name",
+			order_by="creation desc",
 		)
 
-		# If no success payment found, return None
-		if not bank_request_log:
+		if not bank_request_logs:
 			return None
 
-		bank_request_log = frappe.get_doc("Bank Request Log", bank_request_log)
+		failure_states = {
+			"failed",
+			"failure",
+			"request failure",
+			"decryption failure",
+			"rejected",
+		}
 
-		# Get existing success payment response
-		return self.get_existing_payment_response(
-			bank_request_log, unique_id, method=method
-		)
+		for log_name in bank_request_logs:
+			bank_request_log = frappe.get_doc("Bank Request Log", log_name)
+			existing_response = self.get_existing_payment_response(
+				bank_request_log, unique_id, method=method
+			)
+			if not existing_response:
+				continue
+
+			payment_status = cstr(existing_response.get("payment_status")).strip().lower()
+			status = cstr(existing_response.get("status")).strip().lower()
+			if payment_status in failure_states or status in failure_states:
+				continue
+
+			# Return existing successful/accepted payment response
+			return existing_response
+
+		return None
 
 	def get_existing_payment_response(
 		self, bank_request_log, unique_id, method="make_payment"
@@ -258,12 +281,37 @@ class BankConnector(Document):
 
 		return kid
 
+	def _get_file_bytes(self, file_url):
+		file_doc = frappe.get_doc("File", {"file_url": file_url})
+		full_path = file_doc.get_full_path()
+		if full_path and os.path.exists(full_path):
+			with open(full_path, "rb") as f:
+				return f.read()
+
+		if "frappe_s3_attachment.controller.generate_file" in (file_url or ""):
+			key = parse_qs(urlparse(file_url).query).get("key", [None])[0]
+			if key:
+				from frappe_s3_attachment.controller import S3Operations
+
+				return S3Operations().read_file_from_s3(key)["Body"].read()
+
+		content = file_doc.get_content()
+		return content.encode("utf-8") if isinstance(content, str) else content
+
 	def get_file_content(self, file_url):
-		with open(self.get_file_relative_path(file_url), "r") as file:
-			return file.read()
+		return self._get_file_bytes(file_url).decode("utf-8")
 
 	def get_file_relative_path(self, file_url):
-		return frappe.get_doc("File", {"file_url": file_url}).get_full_path()
+		file_doc = frappe.get_doc("File", {"file_url": file_url})
+		full_path = file_doc.get_full_path()
+		if full_path and os.path.exists(full_path):
+			return full_path
+
+		content = self._get_file_bytes(file_url)
+		suffix = os.path.splitext(file_doc.file_name or "")[1]
+		with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+			tmp.write(content)
+			return tmp.name
 
 	def generate_signature(self, data: bytes, key: bytes, password: str = None):
 		if isinstance(data, dict):

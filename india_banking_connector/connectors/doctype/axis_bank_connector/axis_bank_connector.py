@@ -4,9 +4,12 @@
 import hashlib
 import json
 import re
+import time
 
 import frappe
+import ssl
 import requests
+from requests.adapters import HTTPAdapter
 from frappe.utils import cstr, flt, getdate
 
 from india_banking_connector.connectors.bank_connector import BankConnector
@@ -31,18 +34,43 @@ class AxisBankConnector(BankConnector):
 	def urls(self):
 		return super().urls
 
-	@property
-	def headers(self):
+	def get_headers(self, service_id="OpenApi"):
 		return {
 			"x-fapi-epoch-millis": cstr(get_current_time_in_milliseconds()),
 			"x-fapi-channel-id": self.channel_id,
 			"x-fapi-uuid": get_id(15),
-			"x-fapi-serviceId": "OpenApi",
+			"x-fapi-serviceId": service_id,
 			"x-fapi-serviceVersion": "1.0",
 			"X-IBM-Client-Id": self.client_id,
 			"X-IBM-Client-Secret": self.get_password("client_secret"),
 			"content-type": "text/plain",
 		}
+
+	@property
+	def headers(self):
+		return self.get_headers("OpenApi")
+
+	def _post(self, url, headers, data):
+		class _TLS12Adapter(HTTPAdapter):
+			def init_poolmanager(self, *args, **kwargs):
+				ctx = ssl.create_default_context()
+				ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+				ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+				kwargs["ssl_context"] = ctx
+				return super().init_poolmanager(*args, **kwargs)
+
+		session = requests.Session()
+		session.mount("https://", _TLS12Adapter())
+		req_headers = dict(headers or {})
+		req_headers["Connection"] = "close"
+		return session.post(
+			url,
+			headers=req_headers,
+			data=data,
+			cert=self.get_cert(),
+			proxies=self.get_proxies(),
+			timeout=30,
+		)
 
 	def initiate_payment(self):
 		payment_details = self.doc
@@ -57,8 +85,10 @@ class AxisBankConnector(BankConnector):
 		headers = self.headers
 		payload = self.get_encrypted_payload(method="make_payment")
 
-		response = requests.post(
-			url, headers=headers, data=payload, cert=self.get_cert()
+		response = self._post(
+			url,
+			headers=headers,
+			data=payload,
 		)
 
 		log_id = create_api_log(
@@ -340,12 +370,22 @@ class AxisBankConnector(BankConnector):
 		unique_id = "".join(re.findall(r"[0-9a-zA-Z]", payment_details.name))
 
 		url = self.urls.payment_status
-		headers = self.headers
+		headers = self.get_headers(service_id="ReconApi")
 		payload = self.get_encrypted_payload(method="payment_status")
 
-		response = requests.post(
-			url, headers=headers, data=payload, cert=self.get_cert()
-		)
+		response = None
+		for attempt in range(3):
+			response = requests.post(
+				url,
+				headers=headers,
+				data=payload,
+				cert=self.get_cert(),
+				proxies=self.get_proxies(),
+				timeout=25,
+			)
+			if response.status_code == 200:
+				break
+			time.sleep(1)
 
 		log_id = create_api_log(
 			response,
@@ -433,3 +473,19 @@ class AxisBankConnector(BankConnector):
 		frappe.throw(
 			"Bank statement API is not currently supported by the Axis Bank Connector."
 		)
+
+	def get_proxies(self):
+		proxies = {}
+		if getattr(self, "http_proxy", None) and self.http_proxy.strip():
+			proxies["http"] = self.http_proxy.strip()
+		if getattr(self, "https_proxy", None) and self.https_proxy.strip():
+			proxies["https"] = self.https_proxy.strip()
+		if not proxies:
+			conf_http = frappe.conf.get("http_proxy")
+			conf_https = frappe.conf.get("https_proxy")
+			if conf_http and conf_http.strip():
+				proxies["http"] = conf_http.strip()
+			if conf_https and conf_https.strip():
+				proxies["https"] = conf_https.strip()
+		return proxies or None
+
