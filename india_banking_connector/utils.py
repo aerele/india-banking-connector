@@ -16,11 +16,13 @@ HASH_KEY = "india_banking_connector"
 
 @frappe.whitelist()
 def get_default_connectors():
+	frappe.has_permission("Connector Settings", "read", throw=True)
 	return DEFAULT_CONNECTOR
 
 
 @frappe.whitelist()
 def get_default_hosts():
+	frappe.has_permission("H2H Payment Log", "read", throw=True)
 	return DEFAULT_HOSTS
 
 
